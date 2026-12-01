@@ -24,6 +24,20 @@ export function isTerminalWinLose(stage: SalesStage): boolean {
   return stage === "Win" || stage === "Lose";
 }
 
+/** Closed-won stage. The handover UI calls this Deal / Won. */
+export function isWonStage(stage: string | null | undefined): boolean {
+  return stage === "Win";
+}
+
+/** Open tender and negotiation stages that can ask Project Platform for technical support. */
+export function isTenderOrNegotiationStage(stage: string | null | undefined): boolean {
+  return (
+    stage === "Tender/RFQ" ||
+    stage === "Technical Clarification" ||
+    stage === "Commercial Negotiation"
+  );
+}
+
 /** Stages excluded from open pipeline / quoted value (same spirit as old Lose/On Hold). */
 export function isExcludedSalesStage(stage: string | null | undefined): boolean {
   return stage === "Lose" || stage === "On Hold";

@@ -12,6 +12,18 @@ const NO_STORE_HEADERS: Record<string, string> = {
  * Never force httpOnly on every cookie — @supabase/ssr sets per-cookie flags.
  */
 export async function updateSession(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+
+  // Project Platform calls these with x-internal-api-key, not a user session.
+  // Route handlers run verifyInternalApiKey. Do not require a Supabase login here.
+  if (path === "/api/internal" || path.startsWith("/api/internal/")) {
+    const res = NextResponse.next({ request });
+    Object.entries(NO_STORE_HEADERS).forEach(([key, value]) => {
+      res.headers.set(key, value);
+    });
+    return res;
+  }
+
   let supabaseResponse = NextResponse.next({ request });
 
   const applyNoStore = () => {
@@ -52,8 +64,6 @@ export async function updateSession(request: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  const path = request.nextUrl.pathname;
 
   // Gate dashboard + API at the edge (defense in depth; layouts/routes still check)
   if (!user && path.startsWith("/dashboard")) {

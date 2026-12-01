@@ -131,6 +131,9 @@ export interface Pipeline {
   sales_stage: SalesStage;
   sales_stage_changed_at?: string | null;
   source_prospect_id?: string | null;
+  /** External Project Platform id. Null until the internal link API writes it. */
+  project_id?: string | null;
+  converted_to_project_at?: string | null;
   pic_name?: string | null;
   pic_salutation?: PicSalutation | null;
   weekly_update: string | null;

@@ -8,6 +8,7 @@ import { QuoteRevisePanel } from "@/components/QuoteRevisePanel";
 import { QuoteRevisionsHistory } from "@/components/QuoteRevisionsHistory";
 import { PipelineStageHistory } from "@/components/PipelineStageHistory";
 import { DownloadQuotationButton } from "@/components/DownloadQuotationButton";
+import { PipelineProjectHandover } from "@/components/PipelineProjectHandover";
 import { SalesStageBadge } from "@/components/SalesStageBadge";
 import { SalesStageSwitcher } from "@/components/SalesStageSwitcher";
 import { PipelineTypeBadge } from "@/components/PipelineTypeBadge";
@@ -19,6 +20,8 @@ import type { PipelineStageHistoryRow, SalesStage } from "@/lib/salesStage";
 import { ensurePipelineSlug, getPipelineBySlugOrId } from "@/lib/pipelines";
 import { pipelineDetailPath } from "@/lib/pipelinePaths";
 import { getSupabase } from "@/lib/auth";
+import { clearPipelineProjectLink } from "@/lib/internalPipelines";
+import { readPublicProjectPlatformUrl, remoteProjectState } from "@/lib/projectPlatform";
 import { isUuid } from "@/lib/isUuid";
 import { FolderKanban } from "lucide-react";
 import type { Metadata } from "next";
@@ -90,6 +93,9 @@ export default async function ProjectDetailPage({
     sales_stage_changed_at,
     source_prospect_id,
     target_closing_at,
+    weekly_update,
+    project_id,
+    converted_to_project_at,
     pic_name,
     pic_salutation,
     price_validity_days,
@@ -99,11 +105,29 @@ export default async function ProjectDetailPage({
     customers ( id, name )
   `;
 
-  const { data: project, error: projectError } = await supabase
+  let { data: project, error: projectError } = await supabase
     .from("pipelines")
     .select(selectCols)
     .eq("id", projectId)
     .single();
+
+  // Detail stays available before migration 041 is applied.
+  if (
+    projectError &&
+    /project_id|converted_to_project_at/i.test(projectError.message) &&
+    /does not exist|schema cache/i.test(projectError.message)
+  ) {
+    const fallback = await supabase
+      .from("pipelines")
+      .select(selectCols.replace(/\n\s*project_id,/, "").replace(/\n\s*converted_to_project_at,/, ""))
+      .eq("id", projectId)
+      .single();
+    const row = fallback.data as Record<string, unknown> | null;
+    project = row
+      ? ({ ...row, project_id: null, converted_to_project_at: null } as NonNullable<typeof project>)
+      : null;
+    projectError = fallback.error;
+  }
 
   if (projectError || !project) {
     notFound();
@@ -155,10 +179,17 @@ export default async function ProjectDetailPage({
     ),
   ] as string[];
 
-  const [{ data: authors }, { data: seedPics }] = await Promise.all([
+  const [{ data: authors }, { data: seedPics }, { data: sourceProspect }] = await Promise.all([
     authorIds.length > 0
-      ? supabase.from("profiles").select("id, display_name, full_name").in("id", authorIds)
-      : Promise.resolve({ data: [] as Array<{ id: string; display_name: string | null; full_name: string | null }> }),
+      ? supabase.from("profiles").select("id, display_name, full_name, email").in("id", authorIds)
+      : Promise.resolve({
+          data: [] as Array<{
+            id: string;
+            display_name: string | null;
+            full_name: string | null;
+            email: string | null;
+          }>,
+        }),
     isEdit
       ? supabase
           .from("customer_pics")
@@ -166,6 +197,13 @@ export default async function ProjectDetailPage({
           .eq("customer_id", project.customer_id)
           .order("nama")
       : Promise.resolve({ data: null }),
+    project.source_prospect_id
+      ? supabase
+          .from("prospects")
+          .select("work_description")
+          .eq("id", project.source_prospect_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null as { work_description: string | null } | null }),
   ]);
 
   const authorNames: Record<string, string> = {};
@@ -205,6 +243,28 @@ export default async function ProjectDetailPage({
   }));
 
   const salesDisplayName = authorNames[project.sales_id] ?? "—";
+  const salesPicEmail =
+    (authors ?? []).find((author) => author.id === project.sales_id)?.email?.trim() || null;
+  const scopeSummary =
+    sourceProspect?.work_description?.trim() || project.weekly_update?.trim() || "";
+  const projectPlatformUrl = readPublicProjectPlatformUrl();
+  let linkedProjectId = (project.project_id as string | null) ?? null;
+  let linkedConvertedAt = (project.converted_to_project_at as string | null) ?? null;
+  if (linkedProjectId) {
+    const remote = await remoteProjectState(linkedProjectId);
+    if (remote === "missing") {
+      try {
+        await clearPipelineProjectLink(project.id, linkedProjectId);
+      } catch (clearError) {
+        console.error(
+          "[pipeline-project-link]",
+          clearError instanceof Error ? clearError.message : clearError
+        );
+      }
+      linkedProjectId = null;
+      linkedConvertedAt = null;
+    }
+  }
 
   const customer = Array.isArray(project.customers) ? project.customers[0] : project.customers;
   const seedCustomer =
@@ -293,6 +353,21 @@ export default async function ProjectDetailPage({
           />
 
           <div className="card-elevated overflow-hidden">
+            <PipelineProjectHandover
+              pipelineId={project.id}
+              salesStage={project.sales_stage as SalesStage}
+              projectId={linkedProjectId}
+              convertedAt={linkedConvertedAt}
+              platformUrl={projectPlatformUrl}
+              salesPicEmail={salesPicEmail}
+              defaults={{
+                projectName: project.pipeline_name,
+                customerName: (customer as { name?: string } | null)?.name ?? "",
+                contractValue: project.value != null ? Number(project.value) : 0,
+                scopeSummary,
+                targetDeliveryDate: project.target_closing_at?.slice(0, 10) ?? "",
+              }}
+            />
             <dl className="grid gap-4 p-4 sm:grid-cols-2 sm:p-6">
               <div>
                 <dt className="text-xs font-semibold uppercase tracking-wider text-slate-500">
