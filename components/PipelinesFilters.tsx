@@ -1,43 +1,13 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { SALES_STAGES } from "@/lib/salesStage";
-import {
-  ArrowDownWideNarrow,
-  ArrowUpDown,
-  ChevronDown,
-  Filter,
-  ListFilter,
-  Search,
-  UserRound,
-  X,
-} from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { Search, X } from "lucide-react";
 
 interface SalesOption {
   id: string;
   display_name: string;
-}
-
-function FilterTile({
-  label,
-  icon: Icon,
-  children,
-}: {
-  label: string;
-  icon: LucideIcon;
-  children: ReactNode;
-}) {
-  return (
-    <label className="filter-tile">
-      <span className="filter-tile__meta">
-        <Icon aria-hidden />
-        <span className="filter-tile__label">{label}</span>
-      </span>
-      {children}
-    </label>
-  );
 }
 
 export function PipelinesFilters({
@@ -66,7 +36,6 @@ export function PipelinesFilters({
   const router = useRouter();
   const searchParams = useSearchParams();
   const searchKey = searchParams.toString();
-  const [expanded, setExpanded] = useState(false);
   const [searchDraft, setSearchDraft] = useState(q ?? "");
 
   useEffect(() => {
@@ -129,7 +98,7 @@ export function PipelinesFilters({
 
   return (
     <section className="filter-panel" aria-label="Pipeline filters">
-      <div className="border-b border-slate-200/70 px-4 py-3 sm:px-5">
+      <div className="border-b border-slate-200/70 px-3 py-2.5 sm:px-4">
         <label className="relative block">
           <span className="sr-only">Search pipelines</span>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -169,33 +138,67 @@ export function PipelinesFilters({
         </label>
       </div>
 
-      <div className="filter-panel__header">
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          className="flex min-w-0 flex-1 items-center gap-3 text-left md:pointer-events-none"
-          aria-expanded={expanded}
-        >
-          <span className="filter-panel__icon">
-            <Filter className="h-4 w-4" />
-          </span>
-          <div className="min-w-0">
-            <p className="filter-panel__title">
-              Filters
-              {hasFilters && (
-                <span className="filter-panel__count">{chips.length}</span>
-              )}
-            </p>
-            <p className="filter-panel__sub">
-              {hasFilters ? "Active refinements applied to this list" : "Refine pipelines with precision"}
-            </p>
-          </div>
-          <ChevronDown
-            className={`ml-auto h-5 w-5 shrink-0 text-slate-400 transition-transform md:hidden ${
-              expanded ? "rotate-180" : ""
-            }`}
-          />
-        </button>
+      <div className="filter-bar">
+        {showStageFilter && (
+          <label className="filter-bar__field">
+            <span>Stage</span>
+            <select
+              value={salesStage ?? ""}
+              onChange={(e) => updateFilter("sales_stage", e.target.value)}
+              aria-label="Sales stage"
+            >
+              <option value="">All stages</option>
+              {salesStageOptions.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {showSalesFilter && (
+          <label className="filter-bar__field">
+            <span>Owner</span>
+            <select
+              value={salesId ?? ""}
+              onChange={(e) => updateFilter("sales_id", e.target.value)}
+              aria-label="Sales owner"
+            >
+              <option value="">All sales</option>
+              {salesOptions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.display_name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        <label className="filter-bar__field">
+          <span>Sort</span>
+          <select
+            value={sortBy ?? "date"}
+            onChange={(e) => updateFilter("sort_by", e.target.value)}
+            aria-label="Sort by"
+          >
+            <option value="date">Date created</option>
+            <option value="target_closing">Target closing</option>
+          </select>
+        </label>
+
+        <label className="filter-bar__field">
+          <span>Order</span>
+          <select
+            value={sortOrder ?? "desc"}
+            onChange={(e) => updateFilter("sort_order", e.target.value)}
+            aria-label="Sort order"
+          >
+            <option value="desc">Newest first</option>
+            <option value="asc">Oldest first</option>
+          </select>
+        </label>
+
         {hasFilters && (
           <button
             type="button"
@@ -203,102 +206,32 @@ export function PipelinesFilters({
               setSearchDraft("");
               router.push(basePath);
             }}
-            className="btn-ghost gap-1.5 text-[12px] text-slate-600"
+            className="filter-bar__reset"
           >
-            <X className="h-3.5 w-3.5" />
-            Reset all
+            Reset
           </button>
         )}
       </div>
 
-      {hasFilters && (
-        <div className="filter-panel__chips">
-          {chips.map((chip) => (
-            <button
-              key={chip.key}
-              type="button"
-              className="filter-chip"
-              onClick={() => {
-                if (chip.key === "q") setSearchDraft("");
-                updateFilter(chip.key, "");
-              }}
-              title={`Remove ${chip.label}`}
-            >
-              <span className="opacity-70">{chip.label}</span>
-              <span className="font-semibold text-cyan-900">{chip.value}</span>
-              <X className="h-3 w-3 opacity-60" />
-            </button>
-          ))}
+      {chips.some((chip) => chip.key !== "q") && (
+        <div className="filter-bar__chips">
+          {chips
+            .filter((chip) => chip.key !== "q")
+            .map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                className="filter-chip"
+                onClick={() => updateFilter(chip.key, "")}
+                title={`Remove ${chip.label}`}
+              >
+                <span className="opacity-70">{chip.label}</span>
+                <span className="font-semibold text-cyan-900">{chip.value}</span>
+                <X className="h-3 w-3 opacity-60" />
+              </button>
+            ))}
         </div>
       )}
-
-      <div className={`filter-panel__body ${expanded ? "" : "hidden md:block"}`}>
-        <div>
-          <p className="filter-section-label">Refine</p>
-          <div className="filter-tiles">
-            {showStageFilter && (
-              <FilterTile label="Sales stage" icon={ListFilter}>
-                <select
-                  value={salesStage ?? ""}
-                  onChange={(e) => updateFilter("sales_stage", e.target.value)}
-                  className="filter-tile__select"
-                >
-                  <option value="">All stages</option>
-                  {salesStageOptions.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-              </FilterTile>
-            )}
-
-            {showSalesFilter && (
-              <FilterTile label="Sales owner" icon={UserRound}>
-                <select
-                  value={salesId ?? ""}
-                  onChange={(e) => updateFilter("sales_id", e.target.value)}
-                  className="filter-tile__select"
-                >
-                  <option value="">All sales</option>
-                  {salesOptions.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.display_name}
-                    </option>
-                  ))}
-                </select>
-              </FilterTile>
-            )}
-          </div>
-        </div>
-
-        <div>
-          <p className="filter-section-label">Sort</p>
-          <div className="filter-tiles filter-tiles--sort">
-            <FilterTile label="Sort by" icon={ArrowUpDown}>
-              <select
-                value={sortBy ?? "date"}
-                onChange={(e) => updateFilter("sort_by", e.target.value)}
-                className="filter-tile__select"
-              >
-                <option value="date">Date created</option>
-                <option value="target_closing">Target closing</option>
-              </select>
-            </FilterTile>
-
-            <FilterTile label="Order" icon={ArrowDownWideNarrow}>
-              <select
-                value={sortOrder ?? "desc"}
-                onChange={(e) => updateFilter("sort_order", e.target.value)}
-                className="filter-tile__select"
-              >
-                <option value="desc">Newest first</option>
-                <option value="asc">Oldest first</option>
-              </select>
-            </FilterTile>
-          </div>
-        </div>
-      </div>
     </section>
   );
 }
